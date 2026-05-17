@@ -1,0 +1,32 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-void: #050508;
+  --bg-primary: #0a0a0f;
+  --bg-secondary: #111118;
+  --bg-elevated: #1a1a24;
+  --bg-hover: #22222e;
+  --accent-primary: #00d4aa;
+  --accent-secondary: #06b6d4;
+  --accent-glow: rgba(0, 212, 170, 0.15);
+  --status-running: #3b82f6;
+  --status-success: #00d4aa;
+  --status-waiting: #f59e0b;
+  --status-error: #ef4444;
+  --text-primary: #f5f5f7;
+  --text-secondary: #a1a1aa;
+  --text-tertiary: #52525b;
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --border-default: rgba(255, 255, 255, 0.1);
+  --border-accent: rgba(0, 212, 170, 0.3);
+}
+
+body {
+  @apply bg-deep-space-void text-white font-body antialiased;
+}
+
+.animate-in {
+  animation: fade-in-up 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}

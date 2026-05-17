@@ -1,0 +1,57 @@
+import axios from 'axios'
+
+const api = axios.create({
+  baseURL: '/api',
+  timeout: 30000,
+})
+
+// 请求拦截器：添加 token
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem('token')
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`
+  }
+  return config
+})
+
+// 响应拦截器：处理错误
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response?.status === 401) {
+      localStorage.removeItem('token')
+      window.location.href = '/login'
+    }
+    return Promise.reject(error)
+  }
+)
+
+export default api
+
+// Auth
+export const authApi = {
+  register: (data) => api.post('/auth/register', data),
+  login: (data) => api.post('/auth/login', data),
+  me: () => api.get('/auth/me'),
+}
+
+// Projects
+export const projectsApi = {
+  list: () => api.get('/projects'),
+  create: (data) => api.post('/projects', data),
+  get: (id) => api.get(`/projects/${id}`),
+  update: (id, data) => api.put(`/projects/${id}`, data),
+  delete: (id) => api.delete(`/projects/${id}`),
+  generateTitles: (id) => api.post(`/projects/${id}/titles`),
+  selectTitle: (id, index) => api.post(`/projects/${id}/titles/select`, { index }),
+  generateOutline: (id) => api.post(`/projects/${id}/outline`),
+  updateOutline: (id, outline) => api.put(`/projects/${id}/outline`, outline),
+  generateArticle: (id) => api.post(`/projects/${id}/article`),
+  processImages: (id) => api.post(`/projects/${id}/images`),
+  generateImages: (id) => api.post(`/projects/${id}/images`),
+}
+
+// Tasks
+export const tasksApi = {
+  get: (taskId) => api.get(`/tasks/${taskId}`),
+}
