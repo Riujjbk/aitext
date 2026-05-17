@@ -2,7 +2,7 @@ import axios from 'axios'
 
 const api = axios.create({
   baseURL: '/api',
-  timeout: 30000,
+  timeout: 120000, // 120秒超时，适应AI生成耗时
 })
 
 // 请求拦截器：添加 token
@@ -54,4 +54,16 @@ export const projectsApi = {
 // Tasks
 export const tasksApi = {
   get: (taskId) => api.get(`/tasks/${taskId}`),
+}
+
+// Prompts
+export const promptsApi = {
+  list: () => api.get('/prompts'),
+  get: (name) => api.get(`/prompts/${name}`),
+}
+
+// Workflow
+export const workflowApi = {
+  list: () => api.get('/workflow'),
+  getByProject: (projectId) => api.get(`/workflow/${projectId}`),
 }
