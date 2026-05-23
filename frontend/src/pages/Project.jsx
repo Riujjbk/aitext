@@ -5,6 +5,7 @@ import { WorkflowPanel } from '../components/workflow/WorkflowPanel'
 import { AIPanel } from '../components/ai/AIPanel'
 import { Button } from '../components/ui/Button'
 import { TitleSelectingStage, OutlineEditingStage } from '../components/stages'
+import { aiApi } from '../api/client'
 
 // 智能体步骤
 const AGENT_STEPS = [
@@ -174,18 +175,41 @@ function LoadingStage() {
 // 内容展示组件
 function ContentDisplay({ project }) {
   const contentBlocks = project?.content_blocks?.blocks || project?.content_blocks || []
-  const images = project?.images || []
+  // 支持两种图片数据格式：project.images 数组 或 content_blocks 中的 image 类型
+  const images = (project?.images || contentBlocks.filter(b => b.type === 'image').map(b => b.image?.cloud_url || b.url) || []).filter(Boolean)
+
+  // 清理 Markdown 标题符号
+  const cleanMarkdownTitle = (text) => {
+    if (!text) return ''
+    return text.replace(/^#+\s*/, '').trim()
+  }
+
+  // 统计字数（中文字符 + 英文单词）
+  const countChars = (text) => {
+    if (!text) return 0
+    const chinese = (text.match(/[一-龥]/g) || []).length
+    const english = (text.match(/[a-zA-Z]+/g) || []).reduce((sum, w) => sum + w.length, 0)
+    return chinese + english
+  }
+
+  // 段落字数统计
+  const paragraphs = contentBlocks.filter(b => b.type === 'paragraph')
+  const totalChars = paragraphs.reduce((sum, p) => sum + countChars(p.content), 0)
+  const MIN_CHARS = 150 // 每个段落最少字数
+
+  // 检查过短的段落
+  const shortParagraphs = paragraphs.filter(p => countChars(p.content) < MIN_CHARS)
 
   return (
-    <div className="space-y-6 max-w-4xl">
+    <div className="space-y-12">
       {/* 标题 */}
       {project?.title && (
-        <div className="text-center mb-8">
-          <h2 className="font-serif text-2xl mb-2" style={{ color: 'var(--ink)' }}>
-            {project.title}
+        <div className="text-center mb-16">
+          <h2 className="font-serif text-5xl mb-6 leading-relaxed tracking-wide" style={{ color: 'var(--ink)' }}>
+            {cleanMarkdownTitle(project.title)}
           </h2>
           {project.selected_title_index !== null && project?.title_options?.[project.selected_title_index] && (
-            <p className="text-sm" style={{ color: 'var(--tea)' }}>
+            <p className="text-lg" style={{ color: 'var(--tea)' }}>
               {project.title_options[project.selected_title_index].subTitle}
             </p>
           )}
@@ -194,16 +218,16 @@ function ContentDisplay({ project }) {
 
       {/* 大纲 */}
       {project?.outline_data && (
-        <div className="bg-white rounded-xl border border-[#E8E4DE] p-6">
-          <h3 className="font-serif text-lg mb-4" style={{ color: 'var(--ink)' }}>文章大纲</h3>
-          <div className="space-y-3">
+        <div className="bg-white rounded-xl border border-[#E8E4DE] p-8">
+          <h3 className="font-serif text-lg mb-6" style={{ color: 'var(--ink)' }}>文章大纲</h3>
+          <div className="space-y-5">
             {(project.outline_data.sections || project.outline_data).map((section, i) => (
               <div key={i} className="border-l-2 border-bamboo pl-4">
-                <h4 className="font-medium" style={{ color: 'var(--ink)' }}>
+                <h4 className="font-medium mb-2" style={{ color: 'var(--ink)' }}>
                   {section.section}. {section.title}
                 </h4>
                 {section.points && section.points.length > 0 && (
-                  <ul className="mt-2 space-y-1 text-sm" style={{ color: 'var(--tea)' }}>
+                  <ul className="space-y-2 text-sm leading-relaxed" style={{ color: 'var(--tea)' }}>
                     {section.points.map((point, j) => (
                       <li key={j}>· {point}</li>
                     ))}
@@ -217,32 +241,74 @@ function ContentDisplay({ project }) {
 
       {/* 正文 */}
       {contentBlocks.length > 0 && (
-        <div className="bg-white rounded-xl border border-[#E8E4DE] p-6 overflow-hidden">
-          <h3 className="font-serif text-lg mb-4" style={{ color: 'var(--ink)' }}>正文内容</h3>
-          <div className="space-y-4 overflow-hidden">
-            {contentBlocks.map((block, i) => (
-              <div key={i}>
-                {block.type === 'heading' && (
-                  <h4 className="font-serif text-lg font-medium" style={{ color: 'var(--ink)' }}>
-                    {block.content}
-                  </h4>
-                )}
-                {block.type === 'paragraph' && (
-                  <p className="text-sm leading-relaxed whitespace-pre-wrap break-words" style={{ color: 'var(--ink)' }}>
+        <div className="space-y-10">
+          {contentBlocks.map((block, i) => (
+            <div key={i}>
+              {block.type === 'heading' && (
+                <h3 className="font-serif text-3xl mb-8 mt-16 leading-relaxed" style={{ color: 'var(--ink)' }}>
+                  {cleanMarkdownTitle(block.content)}
+                </h3>
+              )}
+              {block.type === 'image' && block.image?.cloud_url && (
+                <figure className="my-8 mx-auto max-w-3xl">
+                  <img
+                    src={block.image.cloud_url}
+                    alt={block.image.context || ''}
+                    className="w-full rounded-lg shadow-md"
+                    style={{ maxHeight: '400px', objectFit: 'cover' }}
+                  />
+                  {block.image.context && (
+                    <figcaption className="text-center text-sm mt-3" style={{ color: 'var(--tea)' }}>
+                      {block.image.context}
+                    </figcaption>
+                  )}
+                </figure>
+              )}
+              {block.type === 'image' && !block.image?.cloud_url && (
+                <div className="my-8 mx-auto max-w-3xl h-48 rounded-lg flex items-center justify-center border border-dashed border-[#E8E4DE]" style={{ background: 'var(--almond)' }}>
+                  <span style={{ color: 'var(--tea)' }}>配图加载中...</span>
+                </div>
+              )}
+              {block.type === 'paragraph' && (
+                <div className="relative">
+                  <p className="text-base leading-loose tracking-wide whitespace-pre-wrap break-words" style={{ color: 'var(--ink)' }}>
                     {block.content}
                   </p>
-                )}
-              </div>
-            ))}
+                  {/* 字数提示 */}
+                  <div className={`absolute -right-4 -top-2 text-xs px-2 py-0.5 rounded ${countChars(block.content) < MIN_CHARS ? 'bg-cinnabar/10 text-cinnabar' : 'bg-bamboo/10 text-bamboo'}`}>
+                    {countChars(block.content)}字
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* 字数统计 */}
+      {contentBlocks.length > 0 && (
+        <div className={`rounded-xl border p-4 flex items-center justify-between ${shortParagraphs.length > 0 ? 'bg-cinnabar/5 border-cinnabar/30' : 'bg-bamboo/5 border-bamboo/30'}`}>
+          <div className="flex items-center gap-4">
+            <span className="text-sm" style={{ color: 'var(--ink)' }}>正文字数统计</span>
+            <span className="text-lg font-medium" style={{ color: 'var(--bamboo)' }}>{totalChars}</span>
+            <span className="text-sm" style={{ color: 'var(--tea)' }}>字</span>
+            {shortParagraphs.length > 0 && (
+              <span className="text-sm px-2 py-0.5 rounded bg-cinnabar/10" style={{ color: 'var(--cinnabar)' }}>
+                {shortParagraphs.length} 个段落字数不足（需 ≥{MIN_CHARS}字）
+              </span>
+            )}
+          </div>
+          <div className="text-sm" style={{ color: 'var(--tea)' }}>
+            {paragraphs.length} 个段落 | 平均 {paragraphs.length > 0 ? Math.round(totalChars / paragraphs.length) : 0} 字/段
           </div>
         </div>
       )}
 
       {/* 配图 */}
       {images.length > 0 && (
-        <div className="bg-white rounded-xl border border-[#E8E4DE] p-6 overflow-hidden">
-          <h3 className="font-serif text-lg mb-4" style={{ color: 'var(--ink)' }}>配图</h3>
-          <div className="grid grid-cols-2 gap-4 overflow-hidden">
+        <div className="bg-white rounded-xl border border-[#E8E4DE] p-8">
+          <h3 className="font-serif text-lg mb-6" style={{ color: 'var(--ink)' }}>配图</h3>
+          <div className="grid grid-cols-2 gap-6">
             {images.map((img, i) => (
               <img key={i} src={img.url || img} alt={`配图 ${i + 1}`} className="w-full rounded-lg object-cover" />
             ))}
@@ -268,6 +334,8 @@ export default function Project() {
     updateOutline,
     generateArticle,
     processImages,
+    updateProject,
+    publish,
   } = useProjectStore()
 
   const [logs, setLogs] = useState([])
@@ -286,7 +354,13 @@ export default function Project() {
   const status = currentProject?.status || 'INIT'
   const currentStep = getStepFromStatus(status)
 
-  const addLog = (msg) => setLogs((prev) => [...prev, `[${new Date().toLocaleTimeString()}] ${msg}`])
+  const addLog = (log) => {
+    if (typeof log === 'string') {
+      setLogs((prev) => [...prev, { message: `[${new Date().toLocaleTimeString()}] ${log}`, isUser: false }])
+    } else {
+      setLogs((prev) => [...prev, log])
+    }
+  }
 
   // 开始创作
   const handleStart = async (topic, style, platform) => {
@@ -325,11 +399,12 @@ export default function Project() {
     setIsGenerating(true)
     addLog(`选择标题 ${data.index + 1}...`)
     try {
-      // 确保传递正确的参数
       const result = await selectTitle(currentProject.id, data.index)
-      addLog(`API返回: ${JSON.stringify(result?.status)}`)
+      addLog('标题已选择，开始生成大纲...')
+      // 自动生成大纲
+      await generateOutline(currentProject.id)
+      addLog('大纲生成完成')
       await fetchProject(currentProject.id)
-      addLog('标题已选择，项目已刷新')
     } catch (error) {
       addLog(`错误: ${error.message}`)
     } finally {
@@ -354,13 +429,17 @@ export default function Project() {
   }
 
   // 确认大纲
-  const handleConfirmOutline = async (outlineData) => {
+  const handleConfirmOutline = async (outlineData, charSettings = {}) => {
     if (!currentProject?.id) return
+    const { minCharsPerParagraph = 150, targetTotalChars = 2000 } = charSettings
     setIsGenerating(true)
-    addLog('保存大纲...')
+    addLog(`保存大纲...（目标字数: ${targetTotalChars}字/段落最少${minCharsPerParagraph}字）`)
     try {
       await updateOutline(currentProject.id, { sections: outlineData })
-      addLog('大纲已保存')
+      addLog('大纲已保存，开始生成正文...')
+      // 自动生成正文，传递字数要求
+      await generateArticle(currentProject.id, minCharsPerParagraph, targetTotalChars)
+      addLog('正文生成完成')
       await fetchProject(currentProject.id)
     } catch (error) {
       addLog(`错误: ${error.message}`)
@@ -412,6 +491,38 @@ export default function Project() {
     navigator.clipboard.writeText(content)
   }
 
+  // 跳过配图
+  const handleSkipImages = async () => {
+    if (!currentProject?.id) return
+    setIsGenerating(true)
+    addLog('跳过配图...')
+    try {
+      await updateProject(currentProject.id, { status: 'IMAGE_FETCHED' })
+      addLog('已跳过配图')
+      await fetchProject(currentProject.id)
+    } catch (error) {
+      addLog(`错误: ${error.message}`)
+    } finally {
+      setIsGenerating(false)
+    }
+  }
+
+  // 直接发布
+  const handlePublish = async () => {
+    if (!currentProject?.id) return
+    setIsGenerating(true)
+    addLog('正在发布...')
+    try {
+      await publish(currentProject.id)
+      addLog('发布成功')
+      await fetchProject(currentProject.id)
+    } catch (error) {
+      addLog(`错误: ${error.message}`)
+    } finally {
+      setIsGenerating(false)
+    }
+  }
+
   // 获取步骤名称
   const getStepName = () => {
     const names = {
@@ -433,6 +544,45 @@ export default function Project() {
     return names[status] || '待启'
   }
 
+  // 获取当前任务名称（用于 AI 助手提示）
+  const getCurrentTaskName = () => {
+    const tasks = {
+      'TITLE_GENERATING': '生成标题',
+      'TITLE_GENERATED': '选择标题',
+      'TITLE_SELECTED': '规划大纲',
+      'OUTLINE_GENERATING': '规划大纲',
+      'OUTLINE_GENERATED': '规划大纲',
+      'OUTLINE_EDITED': '撰写正文',
+      'CONTENT_GENERATING': '撰写正文',
+      'CONTENT_GENERATED': '分析配图',
+      'IMAGE_ANALYZING': '分析配图',
+      'IMAGE_ANALYZED': '生成配图',
+      'IMAGE_FETCHING': '生成配图',
+      'IMAGE_FETCHED': '图文合成',
+      'PUBLISHED': '图文合成',
+    }
+    return tasks[status] || ''
+  }
+
+  // AI 助手消息处理
+  const handleAIMessage = async (message) => {
+    // 添加用户消息
+    addLog({ message, isUser: true })
+
+    // 调用 AI 接口
+    try {
+      const { data } = await aiApi.chat({
+        project_id: project?.id,
+        messages: [{ role: 'user', content: message }],
+        task: getCurrentTaskName()
+      })
+      addLog({ message: data.message, isUser: false })
+    } catch (error) {
+      console.error('AI chat error:', error)
+      addLog({ message: '抱歉，AI 服务暂时不可用，请稍后再试。', isUser: false })
+    }
+  }
+
   // 是否运行中
   const isRunning = () => {
     return ['TITLE_GENERATING', 'OUTLINE_GENERATING', 'CONTENT_GENERATING', 'IMAGE_ANALYZING', 'IMAGE_FETCHING'].includes(status)
@@ -446,7 +596,7 @@ export default function Project() {
         <main className="flex-1 flex flex-col h-full overflow-hidden min-h-0">
           <LoadingStage />
         </main>
-        <AIPanel agentName="待启" status="idle" logs={logs} />
+        <AIPanel agentName="待启" status="idle" currentTask="" logs={logs} onMessage={handleAIMessage} />
       </div>
     )
   }
@@ -469,7 +619,7 @@ export default function Project() {
             <InputStage initialTopic={initialTopic} onStart={handleStart} />
           </div>
         </main>
-        <AIPanel agentName="待启" status="idle" logs={logs} />
+        <AIPanel agentName="待启" status="idle" currentTask="" logs={logs} onMessage={handleAIMessage} />
       </div>
     )
   }
@@ -517,36 +667,28 @@ export default function Project() {
           />
         )
 
-      case 'TITLE_SELECTED':
       case 'OUTLINE_GENERATING':
         return (
           <div className="text-center py-20">
-            <p className="text-base mb-4" style={{ color: 'var(--tea)' }}>标题已选择，点击下方按钮生成大纲</p>
-            <Button onClick={handleGenerateOutline} isLoading={isGenerating} size="lg">
-              生成大纲
-            </Button>
+            <div
+              className="w-12 h-12 border-2 border-bamboo border-t-transparent rounded-full animate-spin mx-auto mb-4"
+              style={{ animationDuration: '0.8s' }}
+            />
+            <p className="text-base mb-2" style={{ color: 'var(--ink)' }}>AI 正在生成大纲...</p>
+            <p className="text-sm" style={{ color: 'var(--tea)' }}>请稍候</p>
           </div>
         )
 
+      case 'TITLE_SELECTED':
       case 'OUTLINE_GENERATED':
       case 'OUTLINE_EDITED':
         return (
-          <div className="space-y-6">
-            <div className="text-center">
-              <h2 className="font-serif text-2xl mb-2" style={{ color: 'var(--ink)' }}>编辑大纲</h2>
-              <p className="text-sm" style={{ color: 'var(--tea)' }}>调整大纲结构，然后生成正文</p>
-            </div>
-            <OutlineEditingStage
-              outline={outline}
-              onConfirm={handleConfirmOutline}
-              loading={isGenerating}
-            />
-            <div className="text-center">
-              <Button onClick={handleGenerateArticle} isLoading={isGenerating} size="lg">
-                生成正文
-              </Button>
-            </div>
-          </div>
+          <OutlineEditingStage
+            outline={outline}
+            onConfirm={handleConfirmOutline}
+            onRegenerate={handleGenerateOutline}
+            loading={isGenerating}
+          />
         )
 
       case 'CONTENT_GENERATING':
@@ -561,26 +703,58 @@ export default function Project() {
           </div>
         )
 
-      case 'CONTENT_GENERATED':
-      case 'IMAGE_ANALYZING':
-      case 'IMAGE_ANALYZED':
-      case 'IMAGE_FETCHING':
       case 'IMAGE_FETCHED':
       case 'PUBLISHED':
         return (
           <div className="space-y-6">
             <ContentDisplay project={currentProject} />
-            <div className="text-center space-x-4">
-              {status === 'CONTENT_GENERATED' && (
-                <Button onClick={handleProcessImages} isLoading={isGenerating}>
-                  处理配图
-                </Button>
-              )}
-              {(status === 'PUBLISHED' || status === 'IMAGE_FETCHED') && (
-                <Button onClick={handleCopy} variant="secondary">
-                  复制全文
-                </Button>
-              )}
+            <div className="flex justify-center gap-3">
+              <Button onClick={handleProcessImages} isLoading={isGenerating}>
+                重新生成配图
+              </Button>
+              <Button onClick={handleSkipImages} variant="secondary">
+                跳过配图
+              </Button>
+              <Button onClick={handlePublish} variant="secondary">
+                直接发布
+              </Button>
+            </div>
+          </div>
+        )
+
+      case 'CONTENT_GENERATED':
+      case 'IMAGE_ANALYZING':
+      case 'IMAGE_ANALYZED':
+      case 'IMAGE_FETCHING':
+        // 检查正文字数
+        const contentBlocks = currentProject?.content_blocks?.blocks || []
+        const paragraphs = contentBlocks.filter(b => b.type === 'paragraph')
+        const totalChars = paragraphs.reduce((sum, p) => {
+          const chinese = (p.content.match(/[一-龥]/g) || []).length
+          const english = (p.content.match(/[a-zA-Z]+/g) || []).reduce((s, w) => s + w.length, 0)
+          return sum + chinese + english
+        }, 0)
+        const shortCount = paragraphs.filter(p => {
+          const chinese = (p.content.match(/[一-龥]/g) || []).length
+          const english = (p.content.match(/[a-zA-Z]+/g) || []).reduce((s, w) => s + w.length, 0)
+          return chinese + english < 150
+        }).length
+        const MIN_CHARS = 150
+
+        return (
+          <div className="space-y-6">
+            <ContentDisplay project={currentProject} />
+            {shortCount > 0 && (
+              <div className="bg-cinnabar/10 border border-cinnabar/30 rounded-lg p-4 text-center">
+                <p className="text-sm" style={{ color: 'var(--cinnabar)' }}>
+                  警告：{shortCount} 个段落字数不足（&lt;{MIN_CHARS}字），建议重新生成更充实的内容
+                </p>
+              </div>
+            )}
+            <div className="flex justify-center gap-3">
+              <Button onClick={handleProcessImages} isLoading={isGenerating}>
+                处理配图
+              </Button>
               <Button onClick={handleBack} variant="secondary">
                 返回首页
               </Button>
@@ -629,7 +803,7 @@ export default function Project() {
         </header>
 
         <div className="flex-1 overflow-y-auto min-h-0">
-          <div className="max-w-4xl mx-auto px-8 py-8">
+          <div className="max-w-5xl mx-auto px-12 py-8">
             {renderContent()}
           </div>
         </div>
@@ -639,7 +813,9 @@ export default function Project() {
       <AIPanel
         agentName={getStepName()}
         status={isRunning() ? 'running' : 'idle'}
+        currentTask={getCurrentTaskName()}
         logs={logs}
+        onMessage={handleAIMessage}
       />
     </div>
   )
