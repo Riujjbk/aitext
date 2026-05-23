@@ -523,6 +523,33 @@ export default function Project() {
     }
   }
 
+  // 导出文章
+  const handleExport = async (format) => {
+    if (!currentProject?.id) return
+    try {
+      const response = await fetch(`/api/projects/${currentProject.id}/export?format=${format}`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('token')}`
+        }
+      })
+      if (!response.ok) throw new Error('Export failed')
+
+      const blob = await response.blob()
+      const url = window.URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${currentProject.title || 'article'}.${format}`
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      window.URL.revokeObjectURL(url)
+    } catch (error) {
+      console.error('Export error:', error)
+      addLog('导出失败，请重试')
+    }
+  }
+
   // 获取步骤名称
   const getStepName = () => {
     const names = {
@@ -718,6 +745,24 @@ export default function Project() {
               <Button onClick={handlePublish} variant="secondary">
                 直接发布
               </Button>
+            </div>
+            {/* 导出按钮 */}
+            <div className="flex items-center justify-center gap-2">
+              <span className="text-sm" style={{ color: 'var(--tea)' }}>导出：</span>
+              <button
+                onClick={() => handleExport('markdown')}
+                className="text-sm px-3 py-1.5 border border-[#D4D0C8] rounded hover:border-bamboo transition-colors"
+                style={{ color: 'var(--ink)' }}
+              >
+                Markdown
+              </button>
+              <button
+                onClick={() => handleExport('html')}
+                className="text-sm px-3 py-1.5 border border-[#D4D0C8] rounded hover:border-bamboo transition-colors"
+                style={{ color: 'var(--ink)' }}
+              >
+                HTML
+              </button>
             </div>
           </div>
         )
