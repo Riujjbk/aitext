@@ -1,6 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from typing import List
+from pydantic import BaseModel
+from io import BytesIO
 import json
 from backend.database import get_db
 from backend.models import User, Project, ProjectStatus
@@ -293,10 +296,17 @@ def start_generate_outline(
 @router.post("/{project_id}/article", response_model=ProjectResponse)
 def start_generate_content(
     project_id: int,
+    min_chars_per_paragraph: int = 150,
+    target_total_chars: int = 2000,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """开始生成正文"""
+    """开始生成正文
+
+    Args:
+        min_chars_per_paragraph: 每个段落最少字数（默认150）
+        target_total_chars: 目标总字数（默认2000）
+    """
     project = db.query(Project).filter(
         Project.id == project_id,
         Project.user_id == current_user.id
@@ -307,8 +317,8 @@ def start_generate_content(
     if project.status != ProjectStatus.OUTLINE_EDITED.value:
         raise HTTPException(status_code=400, detail="Must edit outline first")
 
-    # 调用同步版本生成正文
-    result = generate_content_sync(project_id)
+    # 调用同步版本生成正文，传递字数要求
+    result = generate_content_sync(project_id, min_chars_per_paragraph, target_total_chars)
     if "error" in result:
         raise HTTPException(status_code=500, detail=result["error"])
 
@@ -364,3 +374,121 @@ def publish_project(
     db.refresh(project)
 
     return project_to_response(project)
+
+
+class ExportRequest(BaseModel):
+    format: str = "markdown"  # "markdown" or "html"
+
+
+@router.post("/{project_id}/export")
+def export_project(
+    project_id: int,
+    req: ExportRequest = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """导出项目为 Markdown 或 HTML"""
+    project = db.query(Project).filter(
+        Project.id == project_id,
+        Project.user_id == current_user.id
+    ).first()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    if not project.content_blocks:
+        raise HTTPException(status_code=400, detail="No content to export")
+
+    content_blocks = json.loads(project.content_blocks)
+    blocks = content_blocks.get("blocks", content_blocks)
+
+    # 获取标题
+    title = project.title or "未命名文章"
+    sub_title = ""
+    if project.selected_title_index is not None and project.title_options:
+        title_options = json.loads(project.title_options)
+        if 0 <= project.selected_title_index < len(title_options):
+            sub_title = title_options[project.selected_title_index].get("subTitle", "")
+
+    if req and req.format == "html":
+        content = _generate_html(title, sub_title, blocks)
+        filename = f"{title}.html"
+        media_type = "text/html"
+    else:
+        content = _generate_markdown(title, sub_title, blocks)
+        filename = f"{title}.md"
+        media_type = "text/markdown"
+
+    # 返回文件下载
+    buffer = BytesIO(content.encode("utf-8"))
+    return StreamingResponse(
+        buffer,
+        media_type=media_type,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"}
+    )
+
+
+def _generate_markdown(title: str, sub_title: str, blocks: List[Dict]) -> str:
+    """生成 Markdown 格式"""
+    lines = [f"# {title}\n"]
+    if sub_title:
+        lines.append(f"**{sub_title}**\n")
+
+    for block in blocks:
+        btype = block.get("type")
+        content = block.get("content", "")
+
+        if btype == "heading":
+            lines.append(f"\n## {content}\n")
+        elif btype == "paragraph":
+            lines.append(f"\n{content}\n")
+        elif btype == "image":
+            url = block.get("image", {}).get("cloud_url") or block.get("url", "")
+            if url:
+                lines.append(f"\n![{block.get('image', {}).get('context', '配图')}]({url})\n")
+
+    return "\n".join(lines)
+
+
+def _generate_html(title: str, sub_title: str, blocks: List[Dict]) -> str:
+    """生成 HTML 格式"""
+    body_parts = []
+
+    # 标题
+    body_parts.append(f'<h1 style="text-align:center;font-family:serif;">{title}</h1>')
+    if sub_title:
+        body_parts.append(f'<p style="text-align:center;color:#666;">{sub_title}</p>')
+
+    for block in blocks:
+        btype = block.get("type")
+        content = block.get("content", "")
+
+        if btype == "heading":
+            body_parts.append(f'<h2 style="font-family:serif;margin-top:2em;">{content}</h2>')
+        elif btype == "paragraph":
+            body_parts.append(f'<p style="line-height:1.8;margin:1em 0;">{content}</p>')
+        elif btype == "image":
+            url = block.get("image", {}).get("cloud_url") or block.get("url", "")
+            if url:
+                context = block.get("image", {}).get("context", "")
+                body_parts.append(f'<figure style="text-align:center;margin:2em 0;"><img src="{url}" alt="{context}" style="max-width:100%;border-radius:8px;"><figcaption style="color:#888;font-size:0.9em;">{context}</figcaption></figure>')
+
+    html = f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{title}</title>
+    <style>
+        body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 800px; margin: 0 auto; padding: 2em; line-height: 1.6; }}
+        h1 {{ font-family: Georgia, serif; }}
+        h2 {{ font-family: Georgia, serif; border-bottom: 1px solid #eee; padding-bottom: 0.3em; }}
+        figure {{ margin: 2em 0; }}
+        img {{ max-width: 100%; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }}
+        figcaption {{ color: #888; font-size: 0.9em; margin-top: 0.5em; }}
+    </style>
+</head>
+<body>
+    {''.join(body_parts)}
+</body>
+</html>"""
+    return html
