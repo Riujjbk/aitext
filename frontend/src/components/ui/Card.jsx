@@ -1,13 +1,16 @@
 import { clsx } from 'clsx'
 
+/**
+ * 卡片组件
+ * 样式参考 frontend1，保持文渊阁配色
+ */
 export function Card({ children, className, hover = false, ...props }) {
   return (
     <div
       className={clsx(
-        'rounded-xl bg-deep-space-elevated p-5',
-        'border border-white/6',
+        'bg-white border border-[#E8E4DE] rounded-xl',
         'transition-all duration-200',
-        hover && 'hover:bg-deep-space-hover hover:-translate-y-1 hover:shadow-lg cursor-pointer',
+        hover && 'hover:shadow-lg hover:-translate-y-0.5 cursor-pointer',
         className
       )}
       {...props}

@@ -1,337 +1,644 @@
 import { useEffect, useState } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
-import { clsx } from 'clsx'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useProjectStore } from '../stores/projectStore'
-import { useSSE } from '../hooks/useSSE'
 import { WorkflowPanel } from '../components/workflow/WorkflowPanel'
 import { AIPanel } from '../components/ai/AIPanel'
 import { Button } from '../components/ui/Button'
+import { TitleSelectingStage, OutlineEditingStage } from '../components/stages'
+
+// 智能体步骤
+const AGENT_STEPS = [
+  { title: '生成标题', description: 'AI 分析选题，生成吸睛标题' },
+  { title: '规划大纲', description: '构建文章结构，理清脉络' },
+  { title: '撰写正文', description: '流式生成高质量文章内容' },
+  { title: '分析配图', description: '智能分析配图需求和位置' },
+  { title: '生成配图', description: '自动匹配高清无版权图片' },
+  { title: '图文合成', description: '将配图插入正文，完美呈现' },
+]
+
+// 示例选题
+const EXAMPLE_TOPICS = [
+  '2026年AI如何改变职场',
+  '程序员如何提升竞争力',
+  '远程办公的利与弊',
+  '如何培养深度思考',
+]
+
+// 根据状态获取当前步骤
+const getStepFromStatus = (status) => {
+  const map = {
+    'INIT': 0,
+    'TITLE_GENERATING': 1,
+    'TITLE_GENERATED': 1,
+    'TITLE_SELECTED': 1,
+    'OUTLINE_GENERATING': 2,
+    'OUTLINE_GENERATED': 2,
+    'OUTLINE_EDITED': 2,
+    'CONTENT_GENERATING': 3,
+    'CONTENT_GENERATED': 4,
+    'IMAGE_ANALYZING': 4,
+    'IMAGE_ANALYZED': 4,
+    'IMAGE_FETCHING': 5,
+    'IMAGE_FETCHED': 5,
+    'PUBLISHED': 6,
+  }
+  return map[status] || 0
+}
+
+// 选题输入组件
+function InputStage({ initialTopic = '', onStart }) {
+  const [topic, setTopic] = useState(initialTopic)
+  const [style, setStyle] = useState('professional')
+  const [platform, setPlatform] = useState('xiaohongshu')
+  const [isCreating, setIsCreating] = useState(false)
+
+  const handleStart = async () => {
+    if (!topic.trim()) return
+    setIsCreating(true)
+    await onStart(topic, style, platform)
+    setIsCreating(false)
+  }
+
+  return (
+    <div className="max-w-2xl mx-auto px-8 py-16">
+      <div className="text-center mb-8">
+        <h2 className="font-serif text-3xl mb-3" style={{ color: 'var(--ink)' }}>
+          创作新文章
+        </h2>
+        <p className="text-sm" style={{ color: 'var(--tea)' }}>
+          输入选题，AI 帮你生成爆款文章
+        </p>
+      </div>
+
+      <div className="bg-white rounded-xl border border-[#E8E4DE] p-8">
+        <div className="space-y-5">
+          <div>
+            <textarea
+              value={topic}
+              onChange={(e) => setTopic(e.target.value)}
+              placeholder="请输入您想创作的文章选题，例如：2026年AI如何改变职场"
+              rows={5}
+              className="w-full px-4 py-3 border border-[#D4D0C8] bg-white rounded-lg resize-none text-sm"
+              style={{ color: 'var(--ink)' }}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium mb-2" style={{ color: 'var(--ink)' }}>发布平台</label>
+              <select
+                value={platform}
+                onChange={(e) => setPlatform(e.target.value)}
+                className="w-full px-4 py-3 border border-[#D4D0C8] bg-white rounded-lg"
+              >
+                <option value="xiaohongshu">小红书</option>
+                <option value="zhihu">知乎</option>
+                <option value="juejin">掘金</option>
+                <option value="wechat">公众号</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-2" style={{ color: 'var(--ink)' }}>文章风格</label>
+              <select
+                value={style}
+                onChange={(e) => setStyle(e.target.value)}
+                className="w-full px-4 py-3 border border-[#D4D0C8] bg-white rounded-lg"
+              >
+                <option value="professional">专业</option>
+                <option value="casual">轻松</option>
+                <option value="humorous">幽默</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <span className="text-xs" style={{ color: 'var(--tea)' }}>热门选题：</span>
+            {EXAMPLE_TOPICS.map((t) => (
+              <button
+                key={t}
+                onClick={() => setTopic(t)}
+                className="text-xs px-3 py-1 rounded-full border border-[#D4D0C8] hover:border-bamboo hover:text-bamboo transition-colors"
+                style={{ color: 'var(--tea)' }}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+
+          <Button
+            onClick={handleStart}
+            isLoading={isCreating}
+            disabled={!topic.trim()}
+            className="w-full"
+            size="lg"
+          >
+            开始创作
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// 标题生成中
+function TitleGeneratingStage() {
+  return (
+    <div className="text-center py-20">
+      <div
+        className="w-12 h-12 border-2 border-bamboo border-t-transparent rounded-full animate-spin mx-auto mb-4"
+        style={{ animationDuration: '0.8s' }}
+      />
+      <p className="text-base mb-2" style={{ color: 'var(--ink)' }}>
+        AI 正在生成标题方案...
+      </p>
+      <p className="text-sm" style={{ color: 'var(--tea)' }}>
+        稍等片刻，即将为您呈现多个精彩标题
+      </p>
+    </div>
+  )
+}
+
+// 加载状态
+function LoadingStage() {
+  return (
+    <div className="text-center py-20">
+      <div
+        className="w-12 h-12 border-2 border-bamboo border-t-transparent rounded-full animate-spin mx-auto mb-4"
+        style={{ animationDuration: '0.8s' }}
+      />
+      <p className="text-base" style={{ color: 'var(--tea)' }}>加载中...</p>
+    </div>
+  )
+}
+
+// 内容展示组件
+function ContentDisplay({ project }) {
+  const contentBlocks = project?.content_blocks?.blocks || project?.content_blocks || []
+  const images = project?.images || []
+
+  return (
+    <div className="space-y-6 max-w-4xl">
+      {/* 标题 */}
+      {project?.title && (
+        <div className="text-center mb-8">
+          <h2 className="font-serif text-2xl mb-2" style={{ color: 'var(--ink)' }}>
+            {project.title}
+          </h2>
+          {project.selected_title_index !== null && project?.title_options?.[project.selected_title_index] && (
+            <p className="text-sm" style={{ color: 'var(--tea)' }}>
+              {project.title_options[project.selected_title_index].subTitle}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* 大纲 */}
+      {project?.outline_data && (
+        <div className="bg-white rounded-xl border border-[#E8E4DE] p-6">
+          <h3 className="font-serif text-lg mb-4" style={{ color: 'var(--ink)' }}>文章大纲</h3>
+          <div className="space-y-3">
+            {(project.outline_data.sections || project.outline_data).map((section, i) => (
+              <div key={i} className="border-l-2 border-bamboo pl-4">
+                <h4 className="font-medium" style={{ color: 'var(--ink)' }}>
+                  {section.section}. {section.title}
+                </h4>
+                {section.points && section.points.length > 0 && (
+                  <ul className="mt-2 space-y-1 text-sm" style={{ color: 'var(--tea)' }}>
+                    {section.points.map((point, j) => (
+                      <li key={j}>· {point}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 正文 */}
+      {contentBlocks.length > 0 && (
+        <div className="bg-white rounded-xl border border-[#E8E4DE] p-6 overflow-hidden">
+          <h3 className="font-serif text-lg mb-4" style={{ color: 'var(--ink)' }}>正文内容</h3>
+          <div className="space-y-4 overflow-hidden">
+            {contentBlocks.map((block, i) => (
+              <div key={i}>
+                {block.type === 'heading' && (
+                  <h4 className="font-serif text-lg font-medium" style={{ color: 'var(--ink)' }}>
+                    {block.content}
+                  </h4>
+                )}
+                {block.type === 'paragraph' && (
+                  <p className="text-sm leading-relaxed whitespace-pre-wrap break-words" style={{ color: 'var(--ink)' }}>
+                    {block.content}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 配图 */}
+      {images.length > 0 && (
+        <div className="bg-white rounded-xl border border-[#E8E4DE] p-6 overflow-hidden">
+          <h3 className="font-serif text-lg mb-4" style={{ color: 'var(--ink)' }}>配图</h3>
+          <div className="grid grid-cols-2 gap-4 overflow-hidden">
+            {images.map((img, i) => (
+              <img key={i} src={img.url || img} alt={`配图 ${i + 1}`} className="w-full rounded-lg object-cover" />
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
 
 export default function Project() {
   const { id } = useParams()
+  const [searchParams] = useSearchParams()
   const navigate = useNavigate()
-  const { currentProject, fetchProject, generateTitles, selectTitle, generateOutline, generateArticle, processImages, generateImages } = useProjectStore()
-  const { status: sseStatus, message: sseMessage, isConnected } = useSSE(id)
+  const {
+    currentProject,
+    isLoading,
+    createProject,
+    fetchProject,
+    generateTitles,
+    selectTitle,
+    generateOutline,
+    updateOutline,
+    generateArticle,
+    processImages,
+  } = useProjectStore()
+
   const [logs, setLogs] = useState([])
   const [isGenerating, setIsGenerating] = useState(false)
 
+  const initialTopic = searchParams.get('topic') || ''
+
+  // 加载项目数据
   useEffect(() => {
-    fetchProject(id)
+    if (id && id !== 'new') {
+      fetchProject(id)
+    }
   }, [id])
+
+  const isNewProject = id === 'new' || !id
+  const status = currentProject?.status || 'INIT'
+  const currentStep = getStepFromStatus(status)
 
   const addLog = (msg) => setLogs((prev) => [...prev, `[${new Date().toLocaleTimeString()}] ${msg}`])
 
+  // 开始创作
+  const handleStart = async (topic, style, platform) => {
+    try {
+      const project = await createProject(topic, style, platform)
+      if (project?.id) {
+        navigate(`/project/${project.id}`)
+      }
+    } catch (error) {
+      console.error('创建项目失败:', error)
+    }
+  }
+
+  // 生成标题
   const handleGenerateTitles = async () => {
+    if (!currentProject?.id) return
     setIsGenerating(true)
     addLog('开始生成标题...')
     try {
-      await generateTitles(id)
+      await generateTitles(currentProject.id)
       addLog('标题生成完成')
-      await new Promise(r => setTimeout(r, 100))
-      await fetchProject(id)
-      addLog('数据已刷新')
-    } catch (e) {
-      addLog(`错误: ${e.message}`)
+      await fetchProject(currentProject.id)
+    } catch (error) {
+      addLog(`错误: ${error.message}`)
     } finally {
       setIsGenerating(false)
     }
   }
 
-  const handleSelectTitle = async (index) => {
-    addLog(`选择标题 ${index + 1}...`)
+  // 选择标题
+  const handleSelectTitle = async (data) => {
+    if (!currentProject?.id) {
+      addLog('错误: 项目ID不存在')
+      return
+    }
+    setIsGenerating(true)
+    addLog(`选择标题 ${data.index + 1}...`)
     try {
-      await selectTitle(id, index)
-      addLog('已选择标题')
-      await new Promise(r => setTimeout(r, 100))
-      await fetchProject(id)
-    } catch (e) {
-      addLog(`错误: ${e.message}`)
+      // 确保传递正确的参数
+      const result = await selectTitle(currentProject.id, data.index)
+      addLog(`API返回: ${JSON.stringify(result?.status)}`)
+      await fetchProject(currentProject.id)
+      addLog('标题已选择，项目已刷新')
+    } catch (error) {
+      addLog(`错误: ${error.message}`)
+    } finally {
+      setIsGenerating(false)
     }
   }
 
+  // 生成大纲
   const handleGenerateOutline = async () => {
+    if (!currentProject?.id) return
     setIsGenerating(true)
     addLog('开始生成大纲...')
     try {
-      await generateOutline(id)
+      await generateOutline(currentProject.id)
       addLog('大纲生成完成')
-      await new Promise(r => setTimeout(r, 100))
-      await fetchProject(id)
-      addLog('数据已刷新')
-    } catch (e) {
-      addLog(`错误: ${e.message}`)
+      await fetchProject(currentProject.id)
+    } catch (error) {
+      addLog(`错误: ${error.message}`)
     } finally {
       setIsGenerating(false)
     }
   }
 
+  // 确认大纲
+  const handleConfirmOutline = async (outlineData) => {
+    if (!currentProject?.id) return
+    setIsGenerating(true)
+    addLog('保存大纲...')
+    try {
+      await updateOutline(currentProject.id, { sections: outlineData })
+      addLog('大纲已保存')
+      await fetchProject(currentProject.id)
+    } catch (error) {
+      addLog(`错误: ${error.message}`)
+    } finally {
+      setIsGenerating(false)
+    }
+  }
+
+  // 生成正文
   const handleGenerateArticle = async () => {
+    if (!currentProject?.id) return
     setIsGenerating(true)
     addLog('开始生成正文...')
     try {
-      await generateArticle(id)
+      await generateArticle(currentProject.id)
       addLog('正文生成完成')
-      await new Promise(r => setTimeout(r, 100))
-      await fetchProject(id)
-      addLog('数据已刷新')
-    } catch (e) {
-      addLog(`错误: ${e.message}`)
+      await fetchProject(currentProject.id)
+    } catch (error) {
+      addLog(`错误: ${error.message}`)
     } finally {
       setIsGenerating(false)
     }
   }
 
+  // 处理配图
   const handleProcessImages = async () => {
+    if (!currentProject?.id) return
     setIsGenerating(true)
     addLog('开始处理配图...')
     try {
-      await processImages(id)
+      await processImages(currentProject.id)
       addLog('配图处理完成')
-      await new Promise(r => setTimeout(r, 100))
-      await fetchProject(id)
-      addLog('数据已刷新')
-    } catch (e) {
-      addLog(`错误: ${e.message}`)
+      await fetchProject(currentProject.id)
+    } catch (error) {
+      addLog(`错误: ${error.message}`)
     } finally {
       setIsGenerating(false)
     }
   }
 
-  if (!currentProject) {
+  // 返回首页
+  const handleBack = () => {
+    navigate('/')
+  }
+
+  // 复制全文
+  const handleCopy = () => {
+    const content = currentProject?.content_blocks?.blocks?.map(b => b.content).join('\n\n') || ''
+    navigator.clipboard.writeText(content)
+  }
+
+  // 获取步骤名称
+  const getStepName = () => {
+    const names = {
+      'INIT': '待启',
+      'TITLE_GENERATING': '生成标题',
+      'TITLE_GENERATED': '选择标题',
+      'TITLE_SELECTED': '生成大纲',
+      'OUTLINE_GENERATING': '生成大纲',
+      'OUTLINE_GENERATED': '编辑大纲',
+      'OUTLINE_EDITED': '生成正文',
+      'CONTENT_GENERATING': '生成正文',
+      'CONTENT_GENERATED': '配图处理',
+      'IMAGE_ANALYZING': '配图处理',
+      'IMAGE_ANALYZED': '配图处理',
+      'IMAGE_FETCHING': '配图处理',
+      'IMAGE_FETCHED': '完成',
+      'PUBLISHED': '已发布',
+    }
+    return names[status] || '待启'
+  }
+
+  // 是否运行中
+  const isRunning = () => {
+    return ['TITLE_GENERATING', 'OUTLINE_GENERATING', 'CONTENT_GENERATING', 'IMAGE_ANALYZING', 'IMAGE_FETCHING'].includes(status)
+  }
+
+  // 加载状态
+  if (isLoading) {
     return (
-      <div className="min-h-screen bg-deep-space-void flex items-center justify-center">
-        <div className="text-center">
-          <div className="w-12 h-12 mx-auto mb-4 border-2 border-accent-primary/30 border-t-accent-primary rounded-full animate-spin"></div>
-          <p className="text-gray-400">加载中...</p>
-        </div>
+      <div className="flex h-screen overflow-hidden" style={{ background: 'var(--cloud, #F5F2ED)' }}>
+        <WorkflowPanel projectStatus="INIT" />
+        <main className="flex-1 flex flex-col h-full overflow-hidden min-h-0">
+          <LoadingStage />
+        </main>
+        <AIPanel agentName="待启" status="idle" logs={logs} />
       </div>
     )
   }
 
-  return (
-    <div className="min-h-screen bg-deep-space-void flex">
-      {/* Left - Workflow */}
-      <WorkflowPanel projectStatus={sseStatus || currentProject.status} />
-
-      {/* Center - Editor */}
-      <main className="flex-1 p-8 max-w-3xl mx-auto">
-        {/* Back button */}
-        <button
-          onClick={() => navigate('/')}
-          className="flex items-center gap-2 text-gray-400 hover:text-white mb-6 transition-colors duration-200"
-        >
-          <span>←</span>
-          <span>返回</span>
-        </button>
-
-        {/* Title Section */}
-        <div className="mb-8 animate-in">
-          <h1 className="text-2xl font-display font-bold mb-2">
-            {currentProject.title || '未命名项目'}
-          </h1>
-          <p className="text-gray-400 flex items-center gap-2">
-            <span className="px-2 py-0.5 bg-deep-space-elevated rounded text-sm">
-              {currentProject.platform || '未选择平台'}
-            </span>
-            <span className="text-gray-600">·</span>
-            <span className="px-2 py-0.5 bg-deep-space-elevated rounded text-sm">
-              {currentProject.style || '未选择风格'}
-            </span>
-          </p>
-          {/* SSE Status */}
-          <div className="mt-3 flex items-center gap-3">
-            <div className="flex items-center gap-2">
-              <div className={`w-2 h-2 rounded-full ${isConnected ? 'bg-green-500' : 'bg-gray-500'}`} />
-              <span className="text-xs text-gray-500">{isConnected ? 'SSE已连接' : 'SSE未连接'}</span>
-            </div>
-            {sseMessage && (
-              <span className="text-xs text-accent-primary/70">{sseMessage}</span>
-            )}
+  // 新建项目
+  if (isNewProject) {
+    return (
+      <div className="flex h-screen overflow-hidden" style={{ background: 'var(--cloud, #F5F2ED)' }}>
+        <WorkflowPanel projectStatus="INIT" />
+        <main className="flex-1 flex flex-col h-full overflow-hidden min-h-0">
+          <header className="flex-shrink-0 h-16 flex items-center px-8 border-b border-[#E8E4DE]" style={{ background: 'rgba(245, 242, 237, 0.8)' }}>
+            <button onClick={handleBack} className="flex items-center gap-2" style={{ color: 'var(--tea)' }}>
+              <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1">
+                <path d="M19 12H5M12 19l-7-7 7-7" strokeLinecap="round" strokeLinejoin="round"/>
+              </svg>
+              <span className="text-sm">返回</span>
+            </button>
+          </header>
+          <div className="flex-1 overflow-y-auto min-h-0">
+            <InputStage initialTopic={initialTopic} onStart={handleStart} />
           </div>
-        </div>
+        </main>
+        <AIPanel agentName="待启" status="idle" logs={logs} />
+      </div>
+    )
+  }
 
-        {/* Title Options */}
-        {currentProject.title_options && currentProject.title_options.length > 0 && currentProject.selected_title_index === null && (
-          <div className="bg-deep-space-elevated p-6 rounded-xl mb-6 animate-in">
-            <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
-              <span>✨</span>
-              <span>生成标题</span>
-            </h2>
-            <div className="space-y-3">
-              {currentProject.title_options.map((t, i) => (
-                <div
-                  key={i}
-                  className="p-4 bg-deep-space-secondary rounded-lg hover:bg-deep-space-hover cursor-pointer transition-all duration-200 hover:border hover:border-accent-primary/30 group"
-                  onClick={() => handleSelectTitle(i)}
-                >
-                  <h3 className="font-medium text-white group-hover:text-accent-primary transition-colors">
-                    {t.mainTitle}
-                  </h3>
-                  <p className="text-sm text-gray-400 mt-1">{t.subTitle}</p>
-                </div>
-              ))}
-            </div>
+  // 获取数据
+  const titleOptions = currentProject?.title_options || []
+  const outline = currentProject?.outline_data?.sections || currentProject?.outline_data || []
+
+  // 根据状态渲染内容
+  const renderContent = () => {
+    switch (status) {
+      case 'INIT':
+        return (
+          <div className="text-center py-20">
+            <p className="text-base mb-4" style={{ color: 'var(--tea)' }}>
+              点击下方按钮开始生成标题
+            </p>
+            <Button onClick={handleGenerateTitles} isLoading={isGenerating} size="lg">
+              生成标题
+            </Button>
           </div>
-        )}
+        )
 
-        {/* Selected Title */}
-        {currentProject.selected_title_index !== null && currentProject.selected_title_index !== undefined && (
-          <div className="bg-deep-space-elevated p-6 rounded-xl mb-6 animate-in border-l-4 border-accent-primary">
-            <div className="flex items-center justify-between mb-2">
-              <h2 className="text-lg font-semibold flex items-center gap-2">
-                <span className="text-accent-primary">✓</span>
-                <span>已选标题</span>
-              </h2>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={handleGenerateTitles}
-                disabled={isGenerating}
-              >
+      case 'TITLE_GENERATING':
+        return <TitleGeneratingStage />
+
+      case 'TITLE_GENERATED':
+        // 如果没有标题选项，显示重新生成按钮
+        if (titleOptions.length === 0) {
+          return (
+            <div className="text-center py-20">
+              <p className="text-base mb-4" style={{ color: 'var(--tea)' }}>标题生成失败</p>
+              <Button onClick={handleGenerateTitles} isLoading={isGenerating} size="lg">
                 重新生成
               </Button>
             </div>
-            <h3 className="font-medium text-white text-lg">
-              {currentProject.title_options?.[currentProject.selected_title_index]?.mainTitle}
-            </h3>
-            <p className="text-sm text-gray-400 mt-1">
-              {currentProject.title_options?.[currentProject.selected_title_index]?.subTitle}
-            </p>
-          </div>
-        )}
+          )
+        }
+        // 有标题选项，显示选择阶段
+        return (
+          <TitleSelectingStage
+            titleOptions={titleOptions}
+            onConfirm={handleSelectTitle}
+            loading={isGenerating}
+          />
+        )
 
-        {/* Outline */}
-        {currentProject.outline_data && (
-          <div className="bg-deep-space-elevated p-6 rounded-xl mb-6 animate-in">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold flex items-center gap-2">
-                <span>📋</span>
-                <span>文章大纲</span>
-              </h2>
-              {(sseStatus || currentProject.status) === 'TITLE_SELECTED' && (
-                <Button
-                  size="sm"
-                  onClick={handleGenerateOutline}
-                  disabled={isGenerating}
-                  isLoading={isGenerating}
-                >
-                  生成大纲
+      case 'TITLE_SELECTED':
+      case 'OUTLINE_GENERATING':
+        return (
+          <div className="text-center py-20">
+            <p className="text-base mb-4" style={{ color: 'var(--tea)' }}>标题已选择，点击下方按钮生成大纲</p>
+            <Button onClick={handleGenerateOutline} isLoading={isGenerating} size="lg">
+              生成大纲
+            </Button>
+          </div>
+        )
+
+      case 'OUTLINE_GENERATED':
+      case 'OUTLINE_EDITED':
+        return (
+          <div className="space-y-6">
+            <div className="text-center">
+              <h2 className="font-serif text-2xl mb-2" style={{ color: 'var(--ink)' }}>编辑大纲</h2>
+              <p className="text-sm" style={{ color: 'var(--tea)' }}>调整大纲结构，然后生成正文</p>
+            </div>
+            <OutlineEditingStage
+              outline={outline}
+              onConfirm={handleConfirmOutline}
+              loading={isGenerating}
+            />
+            <div className="text-center">
+              <Button onClick={handleGenerateArticle} isLoading={isGenerating} size="lg">
+                生成正文
+              </Button>
+            </div>
+          </div>
+        )
+
+      case 'CONTENT_GENERATING':
+        return (
+          <div className="text-center py-20">
+            <div
+              className="w-12 h-12 border-2 border-bamboo border-t-transparent rounded-full animate-spin mx-auto mb-4"
+              style={{ animationDuration: '0.8s' }}
+            />
+            <p className="text-base mb-2" style={{ color: 'var(--ink)' }}>AI 正在生成正文内容</p>
+            <p className="text-sm" style={{ color: 'var(--tea)' }}>请稍候...</p>
+          </div>
+        )
+
+      case 'CONTENT_GENERATED':
+      case 'IMAGE_ANALYZING':
+      case 'IMAGE_ANALYZED':
+      case 'IMAGE_FETCHING':
+      case 'IMAGE_FETCHED':
+      case 'PUBLISHED':
+        return (
+          <div className="space-y-6">
+            <ContentDisplay project={currentProject} />
+            <div className="text-center space-x-4">
+              {status === 'CONTENT_GENERATED' && (
+                <Button onClick={handleProcessImages} isLoading={isGenerating}>
+                  处理配图
                 </Button>
               )}
-            </div>
-            <div className="space-y-4">
-              {currentProject.outline_data.sections?.map((s, i) => (
-                <div
-                  key={i}
-                  className="border-l-2 border-accent-primary/50 pl-4 hover:border-accent-primary transition-colors"
-                >
-                  <h4 className="font-medium text-white flex items-center gap-2">
-                    <span className="text-accent-primary text-sm">{i + 1}.</span>
-                    {s.title}
-                  </h4>
-                  <ul className="mt-2 space-y-1 ml-4">
-                    {s.points?.map((p, j) => (
-                      <li key={j} className="text-sm text-gray-400 flex items-start gap-2">
-                        <span className="text-gray-600">•</span>
-                        <span>{p}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
+              {(status === 'PUBLISHED' || status === 'IMAGE_FETCHED') && (
+                <Button onClick={handleCopy} variant="secondary">
+                  复制全文
+                </Button>
+              )}
+              <Button onClick={handleBack} variant="secondary">
+                返回首页
+              </Button>
             </div>
           </div>
-        )}
+        )
 
-        {/* Content */}
-        {currentProject.content_blocks && (
-          <div className="bg-deep-space-elevated p-6 rounded-xl mb-6 animate-in">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold flex items-center gap-2">
-                <span>📝</span>
-                <span>正文</span>
-              </h2>
-              <div className="flex gap-2">
-                {(sseStatus || currentProject.status) === 'OUTLINE_EDITED' && (
-                  <Button
-                    size="sm"
-                    onClick={handleGenerateArticle}
-                    disabled={isGenerating}
-                    isLoading={isGenerating}
-                  >
-                    生成正文
-                  </Button>
-                )}
-                {((sseStatus || currentProject.status) === 'CONTENT_GENERATED' || (sseStatus || currentProject.status) === 'IMAGE_ANALYZED') && (
-                  <Button
-                    size="sm"
-                    onClick={handleProcessImages}
-                    disabled={isGenerating}
-                    isLoading={isGenerating}
-                  >
-                    {(sseStatus || currentProject.status) === 'IMAGE_ANALYZED' ? '重新生成配图' : '处理配图'}
-                  </Button>
-                )}
-              </div>
-            </div>
-            <div className="prose prose-invert max-w-none">
-              {currentProject.content_blocks.blocks?.map((block) => (
-                <div key={block.id} className="mb-4">
-                  {block.type === 'heading' && (
-                    <h3 className="text-xl font-semibold text-white flex items-center gap-2">
-                      <span className="text-accent-primary">#</span>
-                      {block.content}
-                    </h3>
-                  )}
-                  {block.type === 'paragraph' && (
-                    <p className="text-gray-300 leading-relaxed">{block.content}</p>
-                  )}
-                  {block.type === 'image' && block.image?.cloud_url && (
-                    <div className="relative group">
-                      <img
-                        src={block.image.cloud_url}
-                        alt=""
-                        className="rounded-lg max-w-md border border-white/10 group-hover:border-accent-primary/30 transition-colors"
-                      />
-                      <div className="absolute -bottom-1 left-0 right-0 h-px bg-gradient-to-r from-transparent via-accent-primary/50 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-                    </div>
-                  )}
-                </div>
-              ))}
+      default:
+        return (
+          <div className="text-center py-20">
+            <p className="text-base" style={{ color: 'var(--tea)' }}>未知状态: {status}</p>
+          </div>
+        )
+    }
+  }
+
+  return (
+    <div className="flex h-screen overflow-hidden" style={{ background: 'var(--cloud, #F5F2ED)' }}>
+      {/* 左侧工作流 */}
+      <WorkflowPanel projectStatus={status} />
+
+      {/* 主内容区 */}
+      <main className="flex-1 flex flex-col h-full overflow-hidden min-h-0">
+        <header className="flex-shrink-0 h-16 flex items-center justify-between px-8 border-b border-[#E8E4DE]" style={{ background: 'rgba(245, 242, 237, 0.8)' }}>
+          <div className="flex items-center gap-6">
+            <button onClick={handleBack} className="flex items-center gap-2" style={{ color: 'var(--tea)' }}>
+              <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1">
+                <path d="M19 12H5M12 19l-7-7 7-7" strokeLinecap="round" strokeLinejoin="round"/>
+              </svg>
+            </button>
+            <div>
+              <h1 className="font-serif text-base" style={{ color: 'var(--ink)' }}>
+                {currentProject?.title || '未命名文稿'}
+              </h1>
+              <p className="text-xs" style={{ color: 'var(--tea)' }}>
+                {currentProject?.platform || '未选择平台'} · {currentProject?.style || '未选择风格'}
+              </p>
             </div>
           </div>
-        )}
 
-        {/* Actions */}
-        <div className="flex gap-3 animate-in">
-          {(sseStatus || currentProject.status) === 'INIT' && (
-            <Button onClick={handleGenerateTitles} disabled={isGenerating} isLoading={isGenerating}>
-              ✨ 生成标题
-            </Button>
-          )}
-          {(sseStatus || currentProject.status) === 'TITLE_SELECTED' && (
-            <Button onClick={handleGenerateOutline} disabled={isGenerating} isLoading={isGenerating}>
-              📋 生成大纲
-            </Button>
-          )}
-          {(sseStatus || currentProject.status) === 'OUTLINE_EDITED' && (
-            <Button onClick={handleGenerateArticle} disabled={isGenerating} isLoading={isGenerating}>
-              📝 生成正文
-            </Button>
-          )}
-          {(sseStatus || currentProject.status) === 'CONTENT_GENERATED' && (
-            <Button onClick={handleProcessImages} disabled={isGenerating} isLoading={isGenerating}>
-              🖼️ 处理配图
-            </Button>
-          )}
+          <div className="flex items-center gap-4">
+            <span className="text-sm" style={{ color: 'var(--tea)' }}>
+              {currentStep}/{AGENT_STEPS.length} · {getStepName()}
+            </span>
+          </div>
+        </header>
+
+        <div className="flex-1 overflow-y-auto min-h-0">
+          <div className="max-w-4xl mx-auto px-8 py-8">
+            {renderContent()}
+          </div>
         </div>
       </main>
 
-      {/* Right - AI Panel */}
+      {/* 右侧辅助面板 */}
       <AIPanel
-        agentName="ContentAgent"
-        status={isGenerating ? 'running' : ((sseStatus || currentProject.status).includes('GENERATING') ? 'running' : 'idle')}
-        tokenUsed={0}
+        agentName={getStepName()}
+        status={isRunning() ? 'running' : 'idle'}
         logs={logs}
       />
     </div>

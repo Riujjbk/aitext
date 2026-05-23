@@ -31,7 +31,10 @@ def generate_titles_sync(project_id: int) -> dict:
         print(f"[DEBUG] Serialization successful")
         project.title_options = titles_json
         project.status = ProjectStatus.TITLE_GENERATED.value
+        print(f"[DEBUG] About to commit, project.status = {project.status}")
         db.commit()
+        print(f"[DEBUG] Commit successful, project status = {project.status}")
+        print(f"[DEBUG] title_options length = {len(project.title_options)}")
 
         return {"status": "ok", "titles": titles, "message": f"生成了 {len(titles)} 个标题方案"}
     except Exception as e:

@@ -14,7 +14,7 @@ class DoubaoClient:
         self,
         messages: List[Dict[str, str]],
         temperature: float = 0.7,
-        max_tokens: int = 2000
+        max_tokens: int = 8000
     ) -> str:
         """发送对话请求"""
         headers = {
@@ -34,7 +34,7 @@ class DoubaoClient:
         print(f"[DEBUG] Model: {self.model}")
         print(f"[DEBUG] API Key prefix: {self.api_key[:10]}...")
 
-        with httpx.Client(timeout=120.0) as client:
+        with httpx.Client(timeout=300.0) as client:
             response = client.post(url, headers=headers, json=payload)
             print(f"[DEBUG] Response status: {response.status_code}")
             print(f"[DEBUG] Response body: {response.text[:500]}")

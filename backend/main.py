@@ -39,15 +39,13 @@ app.add_middleware(
 def health_check():
     return {"status": "ok", "version": "0.1.0"}
 
-from backend.routers import auth_router, projects_router, tasks_router
+from backend.routers import auth_router, projects_router, tasks_router, events_router
 from backend.routers.prompts import router as prompts_router
 from backend.routers.workflow_api import router as workflow_api_router
-# SSE 暂时禁用 (v0.2.0 问题修复中)
-# from backend.routers import events_router
 
 app.include_router(auth_router, prefix="/api/auth", tags=["auth"])
 app.include_router(projects_router, prefix="/api/projects", tags=["projects"])
 app.include_router(tasks_router, prefix="/api/tasks", tags=["tasks"])
 app.include_router(prompts_router)
 app.include_router(workflow_api_router)
-# app.include_router(events_router, prefix="/api/projects", tags=["events"])
+app.include_router(events_router, prefix="/api/projects", tags=["events"])

@@ -37,6 +37,10 @@ class ContentAgent(BaseAgent):
 
     def validate_output(self, data: Dict[str, Any]) -> None:
         """校验输出"""
+        # 兼容 LLM 返回数组 [...} 或对象 {"blocks": [...]} 两种格式
+        if isinstance(data, list):
+            # 直接返回数组，外层调用包装成 {"blocks": ...}
+            return
         if not isinstance(data, dict) or "blocks" not in data:
             raise OutputValidationError("Output must have 'blocks' field")
         if not isinstance(data["blocks"], list):
@@ -60,4 +64,7 @@ class ContentAgent(BaseAgent):
     def execute(self, mainTitle: str, subTitle: str, outline: Dict) -> Dict[str, Any]:
         """生成正文"""
         result = super().execute(mainTitle=mainTitle, subTitle=subTitle, outline=outline)
+        # 兼容 LLM 返回数组格式，将数组包装成 {"blocks": [...]} 对象
+        if isinstance(result, list):
+            return {"blocks": result}
         return result

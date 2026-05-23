@@ -1,6 +1,9 @@
+import logging
 from typing import Dict, Any, List, Optional
 from backend.agents.base import BaseAgent, OutputValidationError
 from backend.services.pexels import pexels_client
+
+logger = logging.getLogger(__name__)
 
 class MediaAgent(BaseAgent):
     """配图 Agent"""
@@ -49,13 +52,18 @@ class MediaAgent(BaseAgent):
         """尝试多个查询词，返回找到的第一个有效图片"""
         for query in queries:
             try:
+                logger.info(f"[MediaAgent] Searching Pexels with query: {query}")
                 photos = pexels_client.search(query.strip(), per_page=5)
+                logger.info(f"[MediaAgent] Pexels returned {len(photos)} photos for query: {query}")
                 if photos:
                     # 返回第一张质量足够的图片
-                    return pexels_client.get_url(photos[0])
+                    url = pexels_client.get_url(photos[0])
+                    logger.info(f"[MediaAgent] Selected URL: {url}")
+                    return url
             except Exception as e:
-                print(f"Search query '{query}' failed: {e}")
+                logger.error(f"[MediaAgent] Search query '{query}' failed: {e}")
                 continue
+        logger.warning(f"[MediaAgent] No image found for queries: {queries}")
         return ""
 
     def find_image(self, keyword: str) -> str:
@@ -64,17 +72,19 @@ class MediaAgent(BaseAgent):
 
     def process_blocks(self, blocks: List[Dict]) -> List[Dict]:
         """处理 blocks 中的图片块"""
+        logger.info(f"[MediaAgent] process_blocks called with {len(blocks)} blocks")
         for block in blocks:
             if block.get("type") == "image" and block.get("image"):
                 image_data = block["image"]
                 keyword = image_data.get("keyword", "")
 
                 if not keyword:
+                    logger.info(f"[MediaAgent] Skipping block - no keyword")
                     continue
 
                 # 构建多个搜索查询
                 queries = self.build_search_queries(image_data)
-                print(f"[MediaAgent] Searching with queries: {queries}")
+                logger.info(f"[MediaAgent] Searching with queries: {queries}")
 
                 # 多查询词备选搜索
                 cloud_url = self.find_best_image(queries)

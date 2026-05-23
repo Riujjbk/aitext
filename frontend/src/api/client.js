@@ -44,11 +44,14 @@ export const projectsApi = {
   delete: (id) => api.delete(`/projects/${id}`),
   generateTitles: (id) => api.post(`/projects/${id}/titles`),
   selectTitle: (id, index) => api.post(`/projects/${id}/titles/select`, { index }),
+  confirmTitle: (id, data) => api.post(`/projects/${id}/titles/confirm`, data),
   generateOutline: (id) => api.post(`/projects/${id}/outline`),
   updateOutline: (id, outline) => api.put(`/projects/${id}/outline`, outline),
+  confirmOutline: (id, data) => api.post(`/projects/${id}/outline/confirm`, data),
   generateArticle: (id) => api.post(`/projects/${id}/article`),
   processImages: (id) => api.post(`/projects/${id}/images`),
   generateImages: (id) => api.post(`/projects/${id}/images`),
+  publish: (id) => api.post(`/projects/${id}/publish`),
 }
 
 // Tasks

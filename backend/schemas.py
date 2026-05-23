@@ -49,7 +49,10 @@ class TitleOption(BaseModel):
 
 
 class TitleSelectRequest(BaseModel):
-    index: int = Field(..., description="选择的标题索引")
+    index: int = Field(..., description="选择的标题索引，-1表示自定义标题")
+    mainTitle: Optional[str] = Field(None, description="自定义主标题")
+    subTitle: Optional[str] = Field(None, description="自定义副标题")
+    userDescription: Optional[str] = Field(None, description="用户补充描述")
 
 
 class OutlineSection(BaseModel):

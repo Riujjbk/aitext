@@ -1,8 +1,9 @@
 import json
 import re
 from abc import ABC, abstractmethod
+from string import Template
 from typing import Dict, Any, Optional
-from backend.services.deepseek import deepseek_client
+from backend.services.doubao import doubao_client
 
 class JSONRepairError(Exception):
     """JSON 解析失败"""
@@ -28,42 +29,65 @@ class BaseAgent(ABC):
     RETRY_DELAY: float = 1.0
 
     def __init__(self, client=None):
-        self.client = client or deepseek_client
+        self.client = client or doubao_client
 
     def render_prompt(self, **kwargs) -> str:
         """渲染 Prompt 模板"""
-        return self.prompt_template.format(**kwargs)
+        return Template(self.prompt_template).substitute(**kwargs)
 
     def extract_json(self, text: str) -> str:
         """从文本中提取 JSON"""
+        import logging
+        logger = logging.getLogger(__name__)
         if not text:
             raise JSONRepairError("Empty text received")
 
         # 尝试找到 ```json ... ``` 包裹的 JSON
         match = re.search(r'```(?:json)?\s*([\s\S]*?)\s*```', text)
         if match:
-            return match.group(1).strip()
+            extracted = match.group(1).strip()
+            logger.info(f"[BaseAgent] extract_json: matched fenced code, len={len(extracted)}")
+            return extracted
 
-        # 尝试找到 { ... } 或 [ ... ]
-        # 处理双花括号 {{ }}
-        match = re.search(r'(\[\{[\s\S]*\}\]|\{\{[\s\S]*\}\}|\{[\s\S]*\})', text)
-        if match:
-            result = match.group(1).strip()
-            # 替换双花括号为单花括号
-            result = result.replace('{{', '{').replace('}}', '}')
-            return result
+        # 尝试找最外层的 JSON 数组或对象
+        # 优先找数组（因为多数 LLM 返回数组格式）
+        for start_char, end_char in [('[', ']'), ('{', '}')]:
+            start_idx = text.find(start_char)
+            if start_idx == -1:
+                continue
+            # 找到最外层的闭合括号（通过括号匹配）
+            depth = 0
+            result = []
+            for i, ch in enumerate(text[start_idx:]):
+                if ch == start_char:
+                    depth += 1
+                elif ch == end_char:
+                    depth -= 1
+                result.append(ch)
+                if depth == 0:
+                    extracted = ''.join(result)
+                    # 替换双花括号为单花括号
+                    extracted = extracted.replace('{{', '{').replace('}}', '}')
+                    logger.info(f"[BaseAgent] extract_json: bracket match start_char={start_char}, len={len(extracted)}, preview={extracted[:100]}")
+                    return extracted
 
+        logger.warning(f"[BaseAgent] extract_json: no JSON found, returning text[:200]={text.strip()[:200]}")
         return text.strip()
 
     def parse_json(self, text: str) -> Dict[str, Any]:
         """解析 JSON，支持修复"""
+        import logging
+        logger = logging.getLogger(__name__)
         json_str = self.extract_json(text)
+        logger.info(f"[BaseAgent] parse_json: json_str len={len(json_str)}, preview={json_str[:150]}")
 
         # 尝试直接解析
         try:
-            return json.loads(json_str)
-        except json.JSONDecodeError:
-            pass
+            result = json.loads(json_str)
+            logger.info(f"[BaseAgent] parse_json: parsed type={type(result).__name__}")
+            return result
+        except json.JSONDecodeError as e:
+            logger.warning(f"[BaseAgent] parse_json: direct parse failed: {e}")
 
         # 尝试修复常见问题
         repair_count = 0
@@ -76,7 +100,9 @@ class BaseAgent(ABC):
                 json_str = json_str.replace("'", '"')
                 # 修复 bare keys (如 {key: "value"})
                 json_str = re.sub(r'(\s*)(\w+)(\s*):', r'\1"\2"\3:', json_str)
-                return json.loads(json_str)
+                result = json.loads(json_str)
+                logger.info(f"[BaseAgent] parse_json: repaired and parsed, type={type(result).__name__}")
+                return result
             except json.JSONDecodeError:
                 if repair_count >= 3:
                     raise JSONRepairError(f"Cannot parse JSON after 3 repair attempts. Original: {text[:200]}")
