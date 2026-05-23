@@ -66,6 +66,90 @@ class MediaAgent(BaseAgent):
         logger.warning(f"[MediaAgent] No image found for queries: {queries}")
         return ""
 
+    def analyze_positions(self, blocks: List[Dict]) -> List[Dict]:
+        """分析正文内容，确定配图插入位置
+
+        Args:
+            blocks: 正文 blocks（不含 image 类型）
+
+        Returns:
+            分析后的 blocks，包含插入位置的 Image 块
+            每隔 2-3 个段落插入一个配图位置
+        """
+        import uuid
+        result_blocks = []
+        paragraph_count = 0
+        image_index = 0
+
+        for block in blocks:
+            result_blocks.append(block)
+
+            # 只对段落生成配图
+            if block.get("type") == "paragraph":
+                paragraph_count += 1
+
+                # 每2个段落后插入一个配图
+                if paragraph_count % 2 == 0:
+                    image_index += 1
+                    content = block.get("content", "")
+
+                    # 生成搜索关键词
+                    keyword = self._generate_keyword_from_content(content)
+                    context = content[:100] if len(content) > 100 else content
+
+                    # 构建 image 块
+                    image_block = {
+                        "id": f"block-img-{image_index}",
+                        "type": "image",
+                        "content": "",
+                        "image": {
+                            "keyword": keyword,
+                            "context": context,
+                            "sectionTitle": self._get_current_section_title(blocks, block)
+                        }
+                    }
+                    result_blocks.append(image_block)
+
+        return result_blocks
+
+    def _generate_keyword_from_content(self, content: str) -> str:
+        """从段落内容生成英文搜索关键词"""
+        import re
+        chinese_chars = re.findall(r'[一-鿿]+', content)
+        if not chinese_chars:
+            return "modern office workspace"
+
+        topic = chinese_chars[0][:4]
+
+        keyword_map = {
+            "工作": "modern office workspace",
+            "学习": "studying library books",
+            "生活": "daily life cozy",
+            "科技": "technology futuristic",
+            "AI": "artificial intelligence modern",
+            "电脑": "laptop computer office",
+            "手机": "smartphone mobile device",
+            "数据": "data analytics charts",
+            "网络": "internet network digital",
+            "创意": "creative design inspiration",
+        }
+
+        for cn, en in keyword_map.items():
+            if cn in topic:
+                return en
+
+        return f"{topic} modern"
+
+    def _get_current_section_title(self, blocks: List[Dict], current_block: Dict) -> str:
+        """获取当前段落所属的章节标题"""
+        section_title = ""
+        for block in blocks:
+            if block.get("type") == "heading":
+                section_title = block.get("content", "")
+            if block == current_block:
+                break
+        return section_title
+
     def find_image(self, keyword: str) -> str:
         """兼容旧接口"""
         return self.find_best_image([keyword])
@@ -73,6 +157,12 @@ class MediaAgent(BaseAgent):
     def process_blocks(self, blocks: List[Dict]) -> List[Dict]:
         """处理 blocks 中的图片块"""
         logger.info(f"[MediaAgent] process_blocks called with {len(blocks)} blocks")
+
+        # 第一步：分析位置，插入 image 块
+        blocks = self.analyze_positions(blocks)
+        logger.info(f"[MediaAgent] After analyze_positions: {len(blocks)} blocks")
+
+        # 第二步：为 image 块获取图片
         for block in blocks:
             if block.get("type") == "image" and block.get("image"):
                 image_data = block["image"]
